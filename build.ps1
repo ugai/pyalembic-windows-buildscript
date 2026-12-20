@@ -63,14 +63,14 @@ $SetuptoolsBuildDir = "build"
 # Outside the repository, so the repository's alembic/ folder can't be imported instead.
 $TestVenvDir = Join-Path ([IO.Path]::GetTempPath()) "pyalembic-test-cp$PythonVersion"
 $TestVenvPython = "$TestVenvDir/Scripts/python.exe"
-$SmokeTest = Join-Path $PWD "tests/smoke_test.py"
+$SmokeTest = Join-Path $PSScriptRoot "tests/smoke_test.py"
 
 # --- Boost ---
 
 $BoostZipName = $BoostZipUrl.Split("/")[-1]
 $BoostZipSha256Url = "$BoostZipUrl.sha256"
 $BoostDir = "boost"
-$BoostAbsPath = (Join-Path $PWD $BoostDir) -replace "\\", "/"
+$BoostAbsPath = (Join-Path $PSScriptRoot $BoostDir) -replace "\\", "/"
 # BOOST_LIB_VERSION expected in boost/version.hpp, e.g. "boost-1.93.0" -> "1_93"
 if ($BoostZipExtractedName -notmatch 'boost-(\d+)\.(\d+)') {
     throw "Cannot read the Boost version from '$BoostZipExtractedName'"
@@ -85,10 +85,10 @@ $BoostUserConfig = "using python : $PythonVersionDotted : `"$PythonExe`" : `"$Py
 
 $ImathDir = "Imath"
 $ImathBuildDir = "$ImathDir/build"
-$ImathAbsPath = (Join-Path $PWD "$ImathDir/_installed") -replace "\\", "/"
+$ImathAbsPath = (Join-Path $PSScriptRoot "$ImathDir/_installed") -replace "\\", "/"
 # CMake looks for numpy through $PythonExe, but uv-managed Pythons refuse
 # package installs (EXTERNALLY-MANAGED), so put numpy on PYTHONPATH instead.
-$ImathNumpyDir = Join-Path $PWD "$ImathDir/_numpy-cp$PythonVersion"
+$ImathNumpyDir = Join-Path $PSScriptRoot "$ImathDir/_numpy-cp$PythonVersion"
 
 # --- Alembic ---
 
@@ -162,6 +162,8 @@ $origVcpkgEnabled = $env:VcpkgEnabled
 $origNoDirExe = $env:NoDefaultCurrentDirectoryInExePath
 $origPythonPath = $env:PYTHONPATH
 
+# The relative paths above would otherwise point into the caller's folder.
+Push-Location $PSScriptRoot
 try {
     # Stray CC/CXX can confuse CMake and b2; both detect MSVC on their own.
     if ($CleanCC) {
@@ -280,6 +282,7 @@ try {
     }
 }
 finally {
+    Pop-Location
     $env:CC = $origCC
     $env:CXX = $origCXX
     $env:VcpkgEnabled = $origVcpkgEnabled
