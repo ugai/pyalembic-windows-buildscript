@@ -63,14 +63,14 @@ $SetuptoolsBuildDir = "build"
 # Outside the repository, so the repository's alembic/ folder can't be imported instead.
 $TestVenvDir = Join-Path ([IO.Path]::GetTempPath()) "pyalembic-test-cp$PythonVersion"
 $TestVenvPython = "$TestVenvDir/Scripts/python.exe"
-$SmokeTest = Join-Path $PWD "tests/smoke_test.py"
+$SmokeTest = Join-Path $PSScriptRoot "tests/smoke_test.py"
 
 # --- Boost ---
 
 $BoostZipName = $BoostZipUrl.Split("/")[-1]
 $BoostZipSha256Url = "$BoostZipUrl.sha256"
 $BoostDir = "boost"
-$BoostAbsPath = (Join-Path $PWD $BoostDir) -replace "\\", "/"
+$BoostAbsPath = (Join-Path $PSScriptRoot $BoostDir) -replace "\\", "/"
 # BOOST_LIB_VERSION expected in boost/version.hpp, e.g. "boost-1.93.0" -> "1_93"
 if ($BoostZipExtractedName -notmatch 'boost-(\d+)\.(\d+)') {
     throw "Cannot read the Boost version from '$BoostZipExtractedName'"
@@ -85,10 +85,10 @@ $BoostUserConfig = "using python : $PythonVersionDotted : `"$PythonExe`" : `"$Py
 
 $ImathDir = "Imath"
 $ImathBuildDir = "$ImathDir/build"
-$ImathAbsPath = (Join-Path $PWD "$ImathDir/_installed") -replace "\\", "/"
+$ImathAbsPath = (Join-Path $PSScriptRoot "$ImathDir/_installed") -replace "\\", "/"
 # CMake looks for numpy through $PythonExe, but uv-managed Pythons refuse
 # package installs (EXTERNALLY-MANAGED), so put numpy on PYTHONPATH instead.
-$ImathNumpyDir = Join-Path $PWD "$ImathDir/_numpy-cp$PythonVersion"
+$ImathNumpyDir = Join-Path $PSScriptRoot "$ImathDir/_numpy-cp$PythonVersion"
 
 # --- Alembic ---
 
@@ -109,15 +109,13 @@ function Invoke-Native {
     }
 }
 
-# Skips the check with a warning if the checksum file can't be downloaded (e.g. a custom URL).
 function Assert-Sha256 {
     param([string]$File, [string]$Sha256Url)
     try {
         $text = (Invoke-WebRequest -Uri $Sha256Url -UseBasicParsing -ErrorAction Stop).Content
     }
     catch {
-        Write-Warning "Could not download '$Sha256Url'; skipping checksum verification."
-        return
+        throw "Could not download '$Sha256Url' to verify '$File': $($_.Exception.Message)"
     }
     if ($text -is [byte[]]) { $text = [Text.Encoding]::ASCII.GetString($text) }
     $expected = ($text -split '\s+')[0]
@@ -162,6 +160,8 @@ $origVcpkgEnabled = $env:VcpkgEnabled
 $origNoDirExe = $env:NoDefaultCurrentDirectoryInExePath
 $origPythonPath = $env:PYTHONPATH
 
+# The relative paths above would otherwise point into the caller's folder.
+Push-Location $PSScriptRoot
 try {
     # Stray CC/CXX can confuse CMake and b2; both detect MSVC on their own.
     if ($CleanCC) {
@@ -260,6 +260,9 @@ try {
     # Create wheel package
     if (-Not $SkipPackaging) {
         if (Test-Path $SetuptoolsBuildDir) { Remove-Item -Recurse -Force $SetuptoolsBuildDir }
+        # A wheel left from another Alembic version would be tested along with the new one.
+        # dist/ doesn't exist on a fresh checkout.
+        Remove-Item $WheelGlob -ErrorAction Ignore
         # --wheel builds from the source tree; an sdist would leave the binaries out.
         Invoke-Native "Wheel packaging" { uv build --wheel --python $PythonExe --out-dir $DistDir }
     }
@@ -267,19 +270,18 @@ try {
     # Install the wheel into a clean venv and write/read an .abc file
     if (-Not $SkipInstall) {
         $wheels = @(Get-ChildItem -File $WheelGlob)
-        if ($wheels.Count -eq 0) {
-            throw "No wheel matching '$WheelGlob' found."
+        if ($wheels.Count -ne 1) {
+            throw "Expected one wheel matching '$WheelGlob', found $($wheels.Count)."
         }
         if (Test-Path $TestVenvDir) { Remove-Item -Recurse -Force $TestVenvDir }
         Invoke-Native "Test venv" { uv venv --python $PythonExe $TestVenvDir }
-        foreach ($file in $wheels) {
-            Invoke-Native "Wheel install" { uv pip install --python $TestVenvPython $file }
-        }
+        Invoke-Native "Wheel install" { uv pip install --python $TestVenvPython $wheels[0] }
         # -I keeps PYTHONPATH and the current folder out of sys.path.
         Invoke-Native "Smoke test" { & $TestVenvPython -I $SmokeTest }
     }
 }
 finally {
+    Pop-Location
     $env:CC = $origCC
     $env:CXX = $origCXX
     $env:VcpkgEnabled = $origVcpkgEnabled

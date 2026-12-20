@@ -7,6 +7,8 @@ name = "alembic"
 description = "Alembic is an open framework for storing and sharing scene data that includes a C++ library, a file format, and client plugins and applications."
 authors = [{ name = "Alembic" }]
 dependencies = ["numpy"]
+# The BSD licenses of Alembic and Imath ask for their text to ship with the binaries.
+license-files = ["LICENSE", "alembic/LICENSE.txt", "Imath/LICENSE.md", "boost/LICENSE_1_0.txt"]
 # Read from alembic/CMakeLists.txt by setup.py, as the clone decides it.
 dynamic = ["version"]
 
