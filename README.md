@@ -8,7 +8,7 @@ To use this script, you need to have the following software installed on your Wi
 
 - Visual Studio (MSVC)
 - CMake
-- Python3
+- [uv](https://docs.astral.sh/uv/)
 - Git
 
 ## Build
@@ -17,10 +17,16 @@ To build PyAlembic, follow these steps:
 
 1. Clone this repository to your local machine.
 2. Open a PowerShell terminal and navigate to the repository folder.
-3. Run the `build.ps1` script with the `-PythonRoot` option, specifying the path to your Python installation. For example:
+3. Run the `build.ps1` script with the `-PythonRoot` option, specifying the folder of your Python installation. For example:
 
     ```powershell
-    PS C:\builds\pyalembic-windows-buildscript> .\build.ps1 -PythonRoot "C:\Program Files\Python314" | Tee-Object build.log
+    cd "C:\builds\pyalembic-windows-buildscript"  # the repository folder
+    
+    $PythonRoot = "C:\Program Files\Python314"
+    # For a Python installed with uv:
+    # $PythonRoot = Split-Path (uv python find --managed-python 3.14)
+    
+    .\build.ps1 -PythonRoot $PythonRoot | Tee-Object build.log
     ```
 
 A .whl file will be output to the `dist` directory.
@@ -30,13 +36,9 @@ A .whl file will be output to the `dist` directory.
 Pre-built wheels are available on the [Releases](https://github.com/ugai/pyalembic-windows-buildscript/releases) page.
 
 > [!NOTE]
-> These wheels support the Ogawa format only. HDF5-based `.abc` files (created by older software) are not supported.
-
-> [!NOTE]
-> The wheels do not bundle the MSVC runtime. If importing `alembic` fails with a DLL load error, install the latest [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (x64).
-
-> [!NOTE]
-> The wheels bundle third-party libraries (Alembic, Imath, Boost) under their respective licenses, which differ from the CC0 license of this repository.
+> - Only the Ogawa format is supported. HDF5-based `.abc` files (created by older software) cannot be read.
+> - The MSVC runtime is not bundled. If importing `alembic` fails with a DLL load error, install the latest [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).
+> - The bundled third-party libraries (Alembic, Imath, Boost) have their own licenses, which differ from the CC0 license of this repository.
 
 ## Usage
 

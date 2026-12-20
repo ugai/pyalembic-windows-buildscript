@@ -34,8 +34,15 @@ $PythonRoot = $PythonRoot -replace "\\", "/" # CMake and b2 expect forward slash
 $PythonExe = "$PythonRoot/Python.exe"
 $PythonInclude = "$PythonRoot/include"
 $PythonLibs = "$PythonRoot/libs"
+if (Test-Path "$PythonRoot/pyvenv.cfg") {
+    # A venv has no include/ or libs/, which b2 and CMake need.
+    throw "'$PythonRoot' is a virtual environment; pass the base Python installation instead."
+}
 if (!(Test-Path $PythonExe)) {
     throw "Python not found: '$PythonExe'"
+}
+if (!(Get-Command uv -ErrorAction SilentlyContinue)) {
+    throw "uv not found. Install it: https://docs.astral.sh/uv/getting-started/installation/"
 }
 $PythonVersionDotted = & $PythonExe -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" # e.g. 3.13
 if ($LASTEXITCODE -ne 0 -or $PythonVersionDotted -notmatch '^\d+\.\d+$') {
@@ -45,8 +52,18 @@ $PythonVersion = $PythonVersionDotted -replace '\.', '' # e.g. 313
 
 # --- Output ---
 
+$DistDir = "dist"
 # dist/ may hold wheels for other Python versions, which pip would reject.
-$WheelGlob = "dist\*-cp$PythonVersion-*.whl"
+$WheelGlob = "$DistDir\*-cp$PythonVersion-*.whl"
+# setuptools reuses build/, which can still hold another Python's .pyd files.
+$SetuptoolsBuildDir = "build"
+
+# --- Test ---
+
+# Outside the repository, so the repository's alembic/ folder can't be imported instead.
+$TestVenvDir = Join-Path ([IO.Path]::GetTempPath()) "pyalembic-test-cp$PythonVersion"
+$TestVenvPython = "$TestVenvDir/Scripts/python.exe"
+$SmokeTest = Join-Path $PWD "tests/smoke_test.py"
 
 # --- Boost ---
 
@@ -69,6 +86,9 @@ $BoostUserConfig = "using python : $PythonVersionDotted : `"$PythonExe`" : `"$Py
 $ImathDir = "Imath"
 $ImathBuildDir = "$ImathDir/build"
 $ImathAbsPath = (Join-Path $PWD "$ImathDir/_installed") -replace "\\", "/"
+# CMake looks for numpy through $PythonExe, but uv-managed Pythons refuse
+# package installs (EXTERNALLY-MANAGED), so put numpy on PYTHONPATH instead.
+$ImathNumpyDir = Join-Path $PWD "$ImathDir/_numpy-cp$PythonVersion"
 
 # --- Alembic ---
 
@@ -140,6 +160,7 @@ $origCC = $env:CC
 $origCXX = $env:CXX
 $origVcpkgEnabled = $env:VcpkgEnabled
 $origNoDirExe = $env:NoDefaultCurrentDirectoryInExePath
+$origPythonPath = $env:PYTHONPATH
 
 try {
     # Stray CC/CXX can confuse CMake and b2; both detect MSVC on their own.
@@ -191,16 +212,19 @@ try {
         }
         Invoke-Native "Imath checkout" { git -C $ImathDir checkout $ImathCommit }
 
-        Invoke-Native "numpy install" { & $PythonExe -m pip install numpy }
+        Invoke-Native "numpy install" { uv pip install --python $PythonExe --target $ImathNumpyDir numpy }
 
         if (!(Test-Path $ImathBuildDir)) { mkdir $ImathBuildDir | Out-Null }
         Push-Location $ImathBuildDir
         try {
-            Invoke-Native "Imath configure" { cmake .. -DPython_EXECUTABLE="$PythonExe" -DPython3_EXECUTABLE="$PythonExe" -DPYTHON=ON -DPYBIND11=OFF -DBoost_ROOT="$BoostAbsPath" -DBoost_NO_BOOST_CMAKE=OFF -DBoost_USE_STATIC_LIBS=OFF -DPYIMATH_BOOST_PY_COMPONENT="python$PythonVersion" -DCMAKE_CXX_FLAGS="/bigobj /DBOOST_ALL_NO_LIB" -DCMAKE_INSTALL_PREFIX="../_installed" }
+            $env:PYTHONPATH = $ImathNumpyDir
+            # -U drops the NumPy include path cached by an earlier build for another Python.
+            Invoke-Native "Imath configure" { cmake .. -UNumPy_Py3_INCLUDE_DIRS -DPython_EXECUTABLE="$PythonExe" -DPython3_EXECUTABLE="$PythonExe" -DPYTHON=ON -DPYBIND11=OFF -DBoost_ROOT="$BoostAbsPath" -DBoost_NO_BOOST_CMAKE=OFF -DBoost_USE_STATIC_LIBS=OFF -DPYIMATH_BOOST_PY_COMPONENT="python$PythonVersion" -DCMAKE_CXX_FLAGS="/bigobj /DBOOST_ALL_NO_LIB" -DCMAKE_INSTALL_PREFIX="../_installed" }
             Invoke-Native "Imath build" { cmake --build . --config Release }
             Invoke-Native "Imath install" { cmake --install . }
         }
         finally {
+            $env:PYTHONPATH = $origPythonPath
             Pop-Location
         }
     }
@@ -230,19 +254,24 @@ try {
 
     # Create wheel package
     if (-Not $SkipPackaging) {
-        Invoke-Native "Wheel packaging" { & $PythonExe setup.py bdist_wheel }
+        if (Test-Path $SetuptoolsBuildDir) { Remove-Item -Recurse -Force $SetuptoolsBuildDir }
+        # --wheel builds from the source tree; an sdist would leave the binaries out.
+        Invoke-Native "Wheel packaging" { uv build --wheel --python $PythonExe --out-dir $DistDir }
     }
 
-    # Install wheel package and test the import
+    # Install the wheel into a clean venv and write/read an .abc file
     if (-Not $SkipInstall) {
         $wheels = @(Get-ChildItem -File $WheelGlob)
         if ($wheels.Count -eq 0) {
             throw "No wheel matching '$WheelGlob' found."
         }
+        if (Test-Path $TestVenvDir) { Remove-Item -Recurse -Force $TestVenvDir }
+        Invoke-Native "Test venv" { uv venv --python $PythonExe $TestVenvDir }
         foreach ($file in $wheels) {
-            Invoke-Native "Wheel install" { & $PythonExe -m pip install $file --upgrade --force-reinstall }
+            Invoke-Native "Wheel install" { uv pip install --python $TestVenvPython $file }
         }
-        Invoke-Native "Import test" { & $PythonExe -c "import alembic" }
+        # -I keeps PYTHONPATH and the current folder out of sys.path.
+        Invoke-Native "Smoke test" { & $TestVenvPython -I $SmokeTest }
     }
 }
 finally {
@@ -250,6 +279,7 @@ finally {
     $env:CXX = $origCXX
     $env:VcpkgEnabled = $origVcpkgEnabled
     $env:NoDefaultCurrentDirectoryInExePath = $origNoDirExe
+    $env:PYTHONPATH = $origPythonPath
 }
 
 Write-Output "End ($(Get-Date))"

@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "alembic"
+description = "Alembic is an open framework for storing and sharing scene data that includes a C++ library, a file format, and client plugins and applications."
+authors = [{ name = "Alembic" }]
+dependencies = ["numpy"]
+# Read from alembic/CMakeLists.txt by setup.py, as the clone decides it.
+dynamic = ["version"]
+
+[tool.setuptools]
+# The wheel holds only the prebuilt .pyd/.dll files that setup.py copies in.
+packages = []
