@@ -18,7 +18,7 @@ Output: `dist/*.whl`
 
 ## CI
 
-`.github/workflows/build.yml` — manual trigger, builds Python 3.11–3.15 on Windows x64. Set `runReleaseAction` to create a GitHub Release.
+`.github/workflows/build.yml` — manual trigger, builds Python 3.11–3.15 on Windows x64. Set `runReleaseAction` to create a GitHub Release; a separate `release` job publishes all wheels only after every build succeeds.
 
 Actions are pinned to commit SHAs with a `# vX.Y.Z` comment; `.github/dependabot.yml` bumps them monthly (Actions only, not the dependencies pinned in `build.ps1`).
 
