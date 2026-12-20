@@ -20,6 +20,8 @@ Output: `dist/*.whl`
 
 `.github/workflows/build.yml` — manual trigger, builds Python 3.11–3.15 on Windows x64. Set `runReleaseAction` to create a GitHub Release.
 
+Actions are pinned to commit SHAs with a `# vX.Y.Z` comment; `.github/dependabot.yml` bumps them monthly (Actions only, not the dependencies pinned in `build.ps1`).
+
 ## Key Notes
 
 - Imath is pinned to commit `84f9a67` to avoid a build error introduced by PR #361. Updating Imath requires verifying PyAlembic still builds.
