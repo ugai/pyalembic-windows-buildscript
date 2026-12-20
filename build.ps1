@@ -37,12 +37,16 @@ $PythonLibs = "$PythonRoot/libs"
 if (!(Test-Path $PythonExe)) {
     throw "Python not found: '$PythonExe'"
 }
-$PythonVersion = & $PythonExe -c "import sys; print(f'{sys.version_info.major}{sys.version_info.minor}')"        # e.g. 313
 $PythonVersionDotted = & $PythonExe -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" # e.g. 3.13
+if ($LASTEXITCODE -ne 0 -or $PythonVersionDotted -notmatch '^\d+\.\d+$') {
+    throw "Could not get the version of '$PythonExe'"
+}
+$PythonVersion = $PythonVersionDotted -replace '\.', '' # e.g. 313
 
 # --- Output ---
 
-$WheelGlob = "dist\*.whl"
+# dist/ may hold wheels for other Python versions, which pip would reject.
+$WheelGlob = "dist\*-cp$PythonVersion-*.whl"
 
 # --- Boost ---
 
@@ -231,7 +235,11 @@ try {
 
     # Install wheel package and test the import
     if (-Not $SkipInstall) {
-        foreach ($file in (Get-ChildItem -File $WheelGlob)) {
+        $wheels = @(Get-ChildItem -File $WheelGlob)
+        if ($wheels.Count -eq 0) {
+            throw "No wheel matching '$WheelGlob' found."
+        }
+        foreach ($file in $wheels) {
             Invoke-Native "Wheel install" { & $PythonExe -m pip install $file --upgrade --force-reinstall }
         }
         Invoke-Native "Import test" { & $PythonExe -c "import alembic" }

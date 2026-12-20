@@ -25,7 +25,7 @@ Output: `dist/*.whl`
 - Imath is pinned to commit `84f9a67` to avoid a build error introduced by PR #361. Updating Imath requires verifying PyAlembic still builds.
 - `setup.py` dynamically reads metadata from the cloned `alembic/setup.py` at build time.
 - Boost.Python must be linked as a shared DLL (not static) because PyImath and Alembic both use the same Boost.Python type registry, which cannot be shared across DLL boundaries with static linking. The wheel bundles `boost_python*.dll` alongside the other DLLs.
-- Wrap every native command (`git`, `cmake`, `b2`, `pip`, …) in `Invoke-Native` so a non-zero exit code stops the build; otherwise a failed step silently produces an incomplete wheel.
+- Always check the exit code of native commands (`git`, `cmake`, `b2`, `pip`, …); otherwise a failed step silently produces an incomplete wheel. Use `Invoke-Native` for build steps. Where a failure is expected and handled right after (e.g. `git describe` in `Assert-GitTag`) or the output must be captured in the Configuration section, check `$LASTEXITCODE` or the result explicitly instead.
 - Existing `boost/` and `alembic/` folders are reused only if their version matches; delete them when changing versions.
 - `VcpkgEnabled=false` is set during the build so vcpkg's user-wide MSBuild integration cannot inject another Imath's headers.
 - `BOOST_ALL_NO_LIB` is passed as a compile flag to disable Boost's Windows auto-link feature, ensuring the explicitly-specified shared library is used instead of the auto-linked one.
