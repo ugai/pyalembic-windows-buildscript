@@ -8,7 +8,8 @@ To use this script, you need to have the following software installed on your Wi
 
 - Visual Studio (MSVC)
 - CMake
-- Python3
+- Python 3 (from python.org, or installed with `uv python install`)
+- [uv](https://docs.astral.sh/uv/)
 - Git
 
 ## Build
@@ -17,13 +18,15 @@ To build PyAlembic, follow these steps:
 
 1. Clone this repository to your local machine.
 2. Open a PowerShell terminal and navigate to the repository folder.
-3. Run the `build.ps1` script with the `-PythonRoot` option, specifying the path to your Python installation. For example:
+3. Run the `build.ps1` script with the `-PythonRoot` option, specifying the folder of your Python installation (not a virtual environment). For example:
 
     ```powershell
     PS C:\builds\pyalembic-windows-buildscript> .\build.ps1 -PythonRoot "C:\Program Files\Python314" | Tee-Object build.log
     ```
 
-A .whl file will be output to the `dist` directory.
+    For a Python installed with uv, pass the folder of `uv python find --managed-python 3.14`.
+
+A .whl file will be output to the `dist` directory. The script then installs it into a clean virtual environment and writes and reads back an `.abc` file (`tests/smoke_test.py`).
 
 ## Pre-built Wheels
 
