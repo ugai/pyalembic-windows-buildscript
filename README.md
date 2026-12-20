@@ -33,6 +33,9 @@ Pre-built wheels are available on the [Releases](https://github.com/ugai/pyalemb
 > These wheels support the Ogawa format only. HDF5-based `.abc` files (created by older software) are not supported.
 
 > [!NOTE]
+> The wheels do not bundle the MSVC runtime. If importing `alembic` fails with a DLL load error, install the latest [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (x64).
+
+> [!NOTE]
 > The wheels bundle third-party libraries (Alembic, Imath, Boost) under their respective licenses, which differ from the CC0 license of this repository.
 
 ## Usage
