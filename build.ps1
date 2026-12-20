@@ -186,7 +186,8 @@ try {
             # Expand-Archive takes minutes here. tar.exe fails on a Boost.Wave test file
             # whose name the system code page can't hold.
             Add-Type -AssemblyName System.IO.Compression.FileSystem
-            [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $PWD $BoostZipName), $PWD.Path)
+            # Overwrite files left by an interrupted run. This overload needs PowerShell 7.
+            [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $PWD $BoostZipName), $PWD.Path, $true)
             Write-Output "Move: '$BoostZipExtractedName' -> '$BoostDir'"
             Move-Item $BoostZipExtractedName $BoostDir -ErrorAction Stop
         }
