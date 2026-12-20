@@ -15,22 +15,22 @@ param (
 # Configuration
 # ============================================================================
 
-# --- Sources ---------------------------------------------------------------
+# --- Sources ---
 
 $ImathRepoUrl = "https://github.com/AcademySoftwareFoundation/Imath"
-# The next commit in the Imath repo causes a PyAlembic build error:
-#
-#   src/python/config: do not install a cmake file exporting targets for dependent projects #361
+# Pinned to the commit just before Imath#361, which breaks the PyAlembic build.
+# TODO: Unpin once Imath#395 is resolved.
+# - Imath#361 src/python/config: do not install a cmake file exporting targets for dependent projects
 #   https://github.com/AcademySoftwareFoundation/Imath/pull/361/commits/e79adb7e9e2876243b67a59828b3651f4e187781
-#
-# TODO: Remove this pin if resolved the PyImath COMPONENT fix. (AcademySoftwareFoundation/Imath#395)
+# - Imath#395 Alembic Windows compilation Python3.9.10 called with non-existent target "Imath::PyImath_Python3_9".
+#   https://github.com/AcademySoftwareFoundation/Imath/issues/395
 $ImathCommit = "84f9a674802f6c3197bd478c9b40399f451fecb3"
 
 $AlembicRepoUrl = "https://github.com/alembic/alembic"
 
-# --- Python ----------------------------------------------------------------
+# --- Python ---
 
-$PythonRoot = $PythonRoot -replace "\\", "/" # replace backslashes
+$PythonRoot = $PythonRoot -replace "\\", "/" # CMake and b2 expect forward slashes
 $PythonExe = "$PythonRoot/Python.exe"
 $PythonInclude = "$PythonRoot/include"
 $PythonLibs = "$PythonRoot/libs"
@@ -40,7 +40,11 @@ if (!(Test-Path $PythonExe)) {
 $PythonVersion = & $PythonExe -c "import sys; print(f'{sys.version_info.major}{sys.version_info.minor}')"        # e.g. 313
 $PythonVersionDotted = & $PythonExe -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" # e.g. 3.13
 
-# --- Boost -----------------------------------------------------------------
+# --- Output ---
+
+$WheelGlob = "dist\*.whl"
+
+# --- Boost ---
 
 $BoostZipName = $BoostZipUrl.Split("/")[-1]
 $BoostZipSha256Url = "$BoostZipUrl.sha256"
@@ -52,35 +56,27 @@ if ($BoostZipExtractedName -notmatch 'boost-(\d+)\.(\d+)') {
 }
 $BoostLibVersion = "$($Matches[1])_$($Matches[2])"
 $BoostVersionHeader = "$BoostDir/boost/version.hpp"
-# Spell out version, includes and libraries explicitly. b2 probes the
-# interpreter with an unquoted command line, which fails for paths with
-# spaces (e.g. "C:/Program Files/Python313"); without these it then
-# silently skips Boost.Python.
+# Set the Python includes/libs to keep b2 from silently skipping Boost.Python.
+# The values must be quoted because the paths may contain spaces.
 $BoostUserConfig = "using python : $PythonVersionDotted : `"$PythonExe`" : `"$PythonInclude`" : `"$PythonLibs`" ;"
 
-# --- Imath -----------------------------------------------------------------
+# --- Imath ---
 
 $ImathDir = "Imath"
 $ImathBuildDir = "$ImathDir/build"
 $ImathAbsPath = (Join-Path $PWD "$ImathDir/_installed") -replace "\\", "/"
 
-# --- Alembic ---------------------------------------------------------------
+# --- Alembic ---
 
 $AlembicDir = "alembic"
 $AlembicBuildDir = "$AlembicDir/build"
 $PyAlembicCMake = "$AlembicDir/python/PyAlembic/CMakeLists.txt"
 
-# --- Output ----------------------------------------------------------------
-
-$WheelGlob = "dist\*.whl"
-
 # ============================================================================
 # Helpers
 # ============================================================================
 
-# Run a native command and stop the build if it fails.
-# Native commands do not raise PowerShell errors on a non-zero exit code,
-# so without this check a failed step would go unnoticed.
+# Native commands don't throw on a non-zero exit code, so a failed step would go unnoticed.
 function Invoke-Native {
     param([string]$Step, [scriptblock]$Command)
     & $Command
@@ -89,8 +85,7 @@ function Invoke-Native {
     }
 }
 
-# Verify a file against a published "<hash> *<name>" SHA-256 file.
-# Warns and skips the check if the checksum file cannot be downloaded.
+# Skips the check with a warning if the checksum file can't be downloaded (e.g. a custom URL).
 function Assert-Sha256 {
     param([string]$File, [string]$Sha256Url)
     try {
@@ -109,7 +104,7 @@ function Assert-Sha256 {
     Write-Output "SHA-256 OK: '$File'"
 }
 
-# Refuse to build an already extracted Boost of a different version.
+# An existing boost/ folder is reused, so catch one left over from another version.
 function Assert-BoostVersion {
     param([string]$VersionHeader, [string]$Expected)
     $found = (Select-String -Path $VersionHeader -Pattern '#define BOOST_LIB_VERSION "([^"]+)"').Matches[0].Groups[1].Value
@@ -118,7 +113,7 @@ function Assert-BoostVersion {
     }
 }
 
-# Refuse to build an existing clone of a different version.
+# An existing clone is reused, so catch one left over from another version.
 function Assert-GitTag {
     param([string]$RepoDir, [string]$Expected)
     $found = git -C $RepoDir describe --tags --exact-match 2>$null
@@ -136,25 +131,21 @@ Write-Output "PythonRoot: '$PythonRoot' (Python $PythonVersionDotted)"
 
 $ProgressPreference = 'SilentlyContinue'
 
-# Environment variables changed during the build; restored in 'finally'
-# even if the build fails.
+# Environment variables outlive the script, so restore them even if the build fails.
 $origCC = $env:CC
 $origCXX = $env:CXX
 $origVcpkgEnabled = $env:VcpkgEnabled
 $origNoDirExe = $env:NoDefaultCurrentDirectoryInExePath
 
 try {
-    # Clear CC/CXX environment variables that may interfere with the build.
-    # These are not needed as CMake and Boost detect MSVC automatically.
+    # Stray CC/CXX can confuse CMake and b2; both detect MSVC on their own.
     if ($CleanCC) {
         $env:CC = $null
         $env:CXX = $null
     }
 
-    # Disable vcpkg's user-wide MSBuild integration ("vcpkg integrate install").
-    # Otherwise its include directory is injected into every MSBuild project and
-    # an Imath installed by vcpkg can shadow the Imath built here, leading to
-    # namespace mismatches (e.g. Imath_3_1 vs Imath_3_2) at link time.
+    # "vcpkg integrate install" adds vcpkg's include folder to every MSBuild project,
+    # so a vcpkg Imath can shadow ours (link errors from Imath_3_1 vs Imath_3_2).
     $env:VcpkgEnabled = "false"
 
     # Build boost
@@ -176,8 +167,7 @@ try {
 
         Push-Location $BoostDir
         try {
-            # Unset NoDefaultCurrentDirectoryInExePath so that Boost's bootstrap
-            # batch files can find each other via relative paths.
+            # bootstrap.bat calls its sibling .bat files by relative name, which this setting blocks.
             $env:NoDefaultCurrentDirectoryInExePath = $null
 
             Invoke-Native "Boost bootstrap" { .\bootstrap.bat }
@@ -218,9 +208,8 @@ try {
         }
         Assert-GitTag $AlembicDir $AlembicVersion
 
-        # Patch: specify versioned Boost python component (e.g. python311) so
-        # FindBoost can locate the correct library. Also matches an already
-        # patched file, so re-running with another Python version works.
+        # FindBoost needs the versioned component (e.g. python313). The pattern also
+        # matches an already patched file, so re-running with another Python works.
         (Get-Content $PyAlembicCMake) -replace 'COMPONENTS python\d*\)', "COMPONENTS python$PythonVersion)" | Set-Content $PyAlembicCMake
 
         if (!(Test-Path $AlembicBuildDir)) { mkdir $AlembicBuildDir | Out-Null }
