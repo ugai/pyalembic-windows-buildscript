@@ -183,7 +183,10 @@ try {
 
         if (!(Test-Path $BoostDir)) {
             Write-Output "Unzip: '$BoostZipName'"
-            Expand-Archive -Path $BoostZipName -DestinationPath . -Force -ErrorAction Stop
+            # Expand-Archive takes minutes here. tar.exe fails on a Boost.Wave test file
+            # whose name the system code page can't hold.
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $PWD $BoostZipName), $PWD.Path, <# overwriteFiles #> $true)
             Write-Output "Move: '$BoostZipExtractedName' -> '$BoostDir'"
             Move-Item $BoostZipExtractedName $BoostDir -ErrorAction Stop
         }
@@ -219,7 +222,7 @@ try {
         try {
             $env:PYTHONPATH = $ImathNumpyDir
             # -U drops the NumPy include path cached by an earlier build for another Python.
-            Invoke-Native "Imath configure" { cmake .. -UNumPy_Py3_INCLUDE_DIRS -DPython_EXECUTABLE="$PythonExe" -DPython3_EXECUTABLE="$PythonExe" -DPYTHON=ON -DPYBIND11=OFF -DBoost_ROOT="$BoostAbsPath" -DBoost_NO_BOOST_CMAKE=OFF -DBoost_USE_STATIC_LIBS=OFF -DPYIMATH_BOOST_PY_COMPONENT="python$PythonVersion" -DCMAKE_CXX_FLAGS="/bigobj /DBOOST_ALL_NO_LIB" -DCMAKE_INSTALL_PREFIX="../_installed" }
+            Invoke-Native "Imath configure" { cmake .. -UNumPy_Py3_INCLUDE_DIRS -DPython_EXECUTABLE="$PythonExe" -DPython3_EXECUTABLE="$PythonExe" -DPYTHON=ON -DPYBIND11=OFF -DBoost_ROOT="$BoostAbsPath" -DBoost_NO_BOOST_CMAKE=OFF -DBoost_USE_STATIC_LIBS=OFF -DPYIMATH_BOOST_PY_COMPONENT="python$PythonVersion" -DBUILD_TESTING=OFF -DCMAKE_CXX_FLAGS="/bigobj /MP /DBOOST_ALL_NO_LIB" -DCMAKE_INSTALL_PREFIX="../_installed" }
             Invoke-Native "Imath build" { cmake --build . --config Release }
             Invoke-Native "Imath install" { cmake --install . }
         }
@@ -243,7 +246,9 @@ try {
         if (!(Test-Path $AlembicBuildDir)) { mkdir $AlembicBuildDir | Out-Null }
         Push-Location $AlembicBuildDir
         try {
-            Invoke-Native "Alembic configure" { cmake .. -DUSE_PYALEMBIC=ON -DUSE_STATIC_BOOST=OFF -DCMAKE_CXX_FLAGS="/wd4251 /DBOOST_ALL_NO_LIB" -DImath_DIR="$ImathAbsPath/lib/cmake/Imath" -DPython_EXECUTABLE="$PythonExe" -DPython3_EXECUTABLE="$PythonExe" -DBoost_ROOT="$BoostAbsPath" -DCMAKE_INSTALL_PREFIX="../_installed" -DALEMBIC_PYTHON_INSTALL_DIR="../_installed/lib/site-packages" }
+            # Tests are skipped, but the CLI tools (abctree, abcdiff, ...) are kept for those who use them.
+            # /MP compiles a project's files in parallel; MSBuild does one at a time without it.
+            Invoke-Native "Alembic configure" { cmake .. -DUSE_PYALEMBIC=ON -DUSE_STATIC_BOOST=OFF -DUSE_TESTS=OFF -DCMAKE_CXX_FLAGS="/wd4251 /MP /DBOOST_ALL_NO_LIB" -DImath_DIR="$ImathAbsPath/lib/cmake/Imath" -DPython_EXECUTABLE="$PythonExe" -DPython3_EXECUTABLE="$PythonExe" -DBoost_ROOT="$BoostAbsPath" -DCMAKE_INSTALL_PREFIX="../_installed" -DALEMBIC_PYTHON_INSTALL_DIR="../_installed/lib/site-packages" }
             Invoke-Native "Alembic build" { cmake --build . --config Release }
             Invoke-Native "Alembic install" { cmake --install . }
         }
