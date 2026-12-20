@@ -45,6 +45,8 @@ Pre-built wheels are available on the [Releases](https://github.com/ugai/pyalemb
 To use PyAlembic module in your Python scripts, import the `alembic` module. For example:
 
 ```python
+import os
+
 import alembic
 
 # Print a version
