@@ -262,6 +262,8 @@ try {
     # Create wheel package
     if (-Not $SkipPackaging) {
         if (Test-Path $SetuptoolsBuildDir) { Remove-Item -Recurse -Force $SetuptoolsBuildDir }
+        # A wheel left from another Alembic version would be tested along with the new one.
+        Remove-Item $WheelGlob
         # --wheel builds from the source tree; an sdist would leave the binaries out.
         Invoke-Native "Wheel packaging" { uv build --wheel --python $PythonExe --out-dir $DistDir }
     }
@@ -269,14 +271,12 @@ try {
     # Install the wheel into a clean venv and write/read an .abc file
     if (-Not $SkipInstall) {
         $wheels = @(Get-ChildItem -File $WheelGlob)
-        if ($wheels.Count -eq 0) {
-            throw "No wheel matching '$WheelGlob' found."
+        if ($wheels.Count -ne 1) {
+            throw "Expected one wheel matching '$WheelGlob', found $($wheels.Count)."
         }
         if (Test-Path $TestVenvDir) { Remove-Item -Recurse -Force $TestVenvDir }
         Invoke-Native "Test venv" { uv venv --python $PythonExe $TestVenvDir }
-        foreach ($file in $wheels) {
-            Invoke-Native "Wheel install" { uv pip install --python $TestVenvPython $file }
-        }
+        Invoke-Native "Wheel install" { uv pip install --python $TestVenvPython $wheels[0] }
         # -I keeps PYTHONPATH and the current folder out of sys.path.
         Invoke-Native "Smoke test" { & $TestVenvPython -I $SmokeTest }
     }
