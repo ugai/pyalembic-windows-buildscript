@@ -261,7 +261,8 @@ try {
     if (-Not $SkipPackaging) {
         if (Test-Path $SetuptoolsBuildDir) { Remove-Item -Recurse -Force $SetuptoolsBuildDir }
         # A wheel left from another Alembic version would be tested along with the new one.
-        Remove-Item $WheelGlob
+        # dist/ doesn't exist on a fresh checkout.
+        Remove-Item $WheelGlob -ErrorAction Ignore
         # --wheel builds from the source tree; an sdist would leave the binaries out.
         Invoke-Native "Wheel packaging" { uv build --wheel --python $PythonExe --out-dir $DistDir }
     }
