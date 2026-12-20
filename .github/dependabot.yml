@@ -1,0 +1,10 @@
+version: 2
+updates:
+  # Only Actions: build.ps1 pins Boost, Alembic and Imath in a form Dependabot cannot read.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      actions:
+        patterns: ["*"]
