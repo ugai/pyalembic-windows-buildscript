@@ -1,6 +1,7 @@
 import glob
 import shutil
 import subprocess
+import sys
 
 from setuptools import find_packages, setup
 from setuptools.command.install import install
@@ -32,7 +33,7 @@ class CustomInstallCommand(install):
 
 def get_orig_setup_py_value(name: str) -> str:
     """Retrieve a value from the setup.py file of the original Alembic project."""
-    cmd = ["python", "alembic/setup.py", f"--{name}"]
+    cmd = [sys.executable, "alembic/setup.py", f"--{name}"]
     s = subprocess.run(cmd, capture_output=True, text=True).stdout
     return s.rstrip()
 
