@@ -109,15 +109,13 @@ function Invoke-Native {
     }
 }
 
-# Skips the check with a warning if the checksum file can't be downloaded (e.g. a custom URL).
 function Assert-Sha256 {
     param([string]$File, [string]$Sha256Url)
     try {
         $text = (Invoke-WebRequest -Uri $Sha256Url -UseBasicParsing -ErrorAction Stop).Content
     }
     catch {
-        Write-Warning "Could not download '$Sha256Url'; skipping checksum verification."
-        return
+        throw "Could not download '$Sha256Url' to verify '$File': $($_.Exception.Message)"
     }
     if ($text -is [byte[]]) { $text = [Text.Encoding]::ASCII.GetString($text) }
     $expected = ($text -split '\s+')[0]
