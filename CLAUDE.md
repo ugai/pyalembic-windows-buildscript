@@ -18,7 +18,7 @@ Output: `dist/*.whl`
 
 ## CI
 
-`.github/workflows/build.yml` — manual trigger, builds Python 3.9–3.13 on Windows x64. Set `runReleaseAction` to create a GitHub Release.
+`.github/workflows/build.yml` — manual trigger, builds Python 3.11–3.15 on Windows x64. Set `runReleaseAction` to create a GitHub Release.
 
 ## Key Notes
 

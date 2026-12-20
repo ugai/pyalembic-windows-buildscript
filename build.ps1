@@ -1,6 +1,7 @@
 param (
-    [string]$BoostZipUrl = "https://github.com/boostorg/boost/releases/download/boost-1.87.0/boost-1.87.0-b2-nodocs.zip",
-    [string]$BoostZipExtractedName = "boost-1.87.0",
+    [string]$BoostZipUrl = "https://github.com/boostorg/boost/releases/download/boost-1.93.0/boost-1.93.0-b2-nodocs.zip",
+    [string]$BoostZipExtractedName = "boost-1.93.0",
+    [string]$AlembicVersion = "1.8.13",
     [string]$PythonRoot = "C:\Program Files\Python311",
     [switch]$SkipBoost,
     [switch]$SkipImath,
@@ -24,9 +25,17 @@ if ($CleanCC) {
     $env:CXX = $null
 }
 
+# Disable vcpkg's user-wide MSBuild integration ("vcpkg integrate install").
+# Otherwise its include directory is injected into every MSBuild project and
+# an Imath installed by vcpkg can shadow the Imath built here, leading to
+# namespace mismatches (e.g. Imath_3_1 vs Imath_3_2) at link time.
+$origVcpkgEnabled = $env:VcpkgEnabled
+$env:VcpkgEnabled = "false"
+
 $PythonRoot = $PythonRoot -replace "\\", "/" # replace backslashes
 $PythonExe = "$PythonRoot/Python.exe"
 $PythonVersion = & $PythonExe -c "import sys; print(f'{sys.version_info.major}{sys.version_info.minor}')"
+$PythonVersionDotted = & $PythonExe -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
 
 $BoostZipName = $BoostZipUrl.Split("/")[-1]
 $BoostZipDestName = "boost"
@@ -59,7 +68,11 @@ if (-Not $SkipBoost) {
         $env:NoDefaultCurrentDirectoryInExePath = $null
 
         .\bootstrap.bat
-        "using python : : $PythonRoot ;" | Out-File -Encoding ascii user-config.jam
+        # Spell out version, includes and libraries explicitly. b2 probes the
+        # interpreter with an unquoted command line, which fails for paths with
+        # spaces (e.g. "C:/Program Files/Python313"); without these it then
+        # silently skips Boost.Python.
+        "using python : $PythonVersionDotted : `"$PythonExe`" : `"$PythonRoot/include`" : `"$PythonRoot/libs`" ;" | Out-File -Encoding ascii user-config.jam
         .\b2 -a address-model=64 --variant=release link=shared --with-python --user-config=user-config.jam
     }
     finally {
@@ -105,7 +118,7 @@ if (-Not $SkipImath) {
 
 # Build alembic
 if (-Not $SkipAlembic) {
-    git clone https://github.com/alembic/alembic
+    git clone --depth 1 --branch $AlembicVersion https://github.com/alembic/alembic
 
     # Patch: specify versioned Boost python component (e.g. python311) so
     # FindBoost can locate the correct library.
@@ -144,5 +157,6 @@ if ($CleanCC) {
     $env:CC = $origCC
     $env:CXX = $origCXX
 }
+$env:VcpkgEnabled = $origVcpkgEnabled
 
 Write-Output "End ($(Get-Date))"
